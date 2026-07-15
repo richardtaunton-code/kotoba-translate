@@ -1,0 +1,372 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover, user-scalable=no">
+<title>Kotoba — Live Translate</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Noto+Serif+JP:wght@400;600;700&family=Inter:wght@400;500;600;700&display=swap" rel="stylesheet">
+<style>
+  :root{
+    --ink:#101314;
+    --ink-2:#181c1e;
+    --paper:#f3ede3;
+    --hanko:#b3402e;
+    --hanko-bright:#d8543c;
+    --gold:#c8a55b;
+    --line:#2a2f31;
+    --muted:#8b9296;
+  }
+  *{box-sizing:border-box; -webkit-tap-highlight-color:transparent;}
+  html,body{height:100%;}
+  body{
+    margin:0;
+    background:var(--ink);
+    color:var(--paper);
+    font-family:'Inter',system-ui,sans-serif;
+    overflow:hidden;
+    overscroll-behavior:none;
+  }
+  #app{
+    height:100dvh;
+    display:flex;
+    flex-direction:column;
+    padding: env(safe-area-inset-top) env(safe-area-inset-right) env(safe-area-inset-bottom) env(safe-area-inset-left);
+  }
+
+  /* Header */
+  header{
+    display:flex; align-items:center; justify-content:space-between;
+    padding:14px 18px 10px;
+    flex-shrink:0;
+  }
+  .brand{ display:flex; align-items:baseline; gap:8px; }
+  .brand .mark{
+    font-family:'Noto Serif JP', serif; font-weight:700; font-size:20px; color:var(--hanko-bright);
+  }
+  .brand .word{ font-size:13px; letter-spacing:.12em; text-transform:uppercase; color:var(--muted); }
+  #dirBtn{
+    background:transparent; border:1px solid var(--line); color:var(--paper);
+    border-radius:999px; padding:8px 14px; font-size:13px; font-weight:600;
+    display:flex; align-items:center; gap:8px; letter-spacing:.02em;
+  }
+  #dirBtn .arrow{ color:var(--hanko-bright); font-size:15px; }
+
+  /* Stage */
+  #stage{
+    flex:1;
+    display:flex; flex-direction:column;
+    justify-content:center;
+    padding: 4vh 22px;
+    min-height:0;
+  }
+  .field{ min-height:0; }
+  .field-label{
+    font-size:11px; letter-spacing:.16em; text-transform:uppercase; color:var(--muted);
+    margin-bottom:6px; display:flex; align-items:center; gap:8px;
+  }
+  .field-label .dot{ width:6px; height:6px; border-radius:50%; background:var(--gold); }
+  #srcText{
+    font-family:'Noto Serif JP', serif; font-weight:600;
+    font-size:clamp(26px, 7.2vw, 42px);
+    line-height:1.35;
+    color:var(--paper);
+    min-height:1.4em;
+    word-break:break-word;
+  }
+  #srcText.placeholder{ color:var(--muted); font-weight:400; }
+  #srcText .interim{ color:var(--muted); }
+
+  .divider{
+    height:1px; background:var(--line); margin:20px 0;
+  }
+
+  #dstText{
+    font-family:'Inter',sans-serif; font-weight:500;
+    font-size:clamp(20px, 5.6vw, 30px);
+    line-height:1.4;
+    color:rgba(243,237,227,.88);
+    min-height:1.3em;
+  }
+  #dstText.placeholder{ color:var(--muted); font-weight:400; font-size:16px; }
+  #dstText.loading{ color:var(--gold); }
+
+  /* Mic dock */
+  #dock{
+    flex-shrink:0;
+    display:flex; flex-direction:column; align-items:center;
+    gap:10px;
+    padding: 10px 0 calc(18px + env(safe-area-inset-bottom));
+  }
+  #status{ font-size:12px; color:var(--muted); letter-spacing:.05em; height:16px; }
+  #status.live{ color:var(--hanko-bright); }
+
+  #micWrap{ position:relative; width:104px; height:104px; }
+  .ring{
+    position:absolute; inset:0; border-radius:50%;
+    border:1px solid var(--hanko);
+    opacity:0; transform:scale(1);
+  }
+  #micWrap.on .ring{ animation: pulse 1.8s ease-out infinite; }
+  #micWrap.on .ring2{ animation-delay:.6s; }
+  #micWrap.on .ring3{ animation-delay:1.2s; }
+  @keyframes pulse{
+    0%{ opacity:.55; transform:scale(.72); }
+    100%{ opacity:0; transform:scale(1.55); }
+  }
+  #micBtn{
+    position:absolute; inset:8px;
+    border-radius:50%;
+    border:none;
+    background: radial-gradient(circle at 35% 30%, var(--hanko-bright), var(--hanko) 70%);
+    box-shadow: 0 6px 20px rgba(179,64,46,.35), inset 0 0 0 1px rgba(255,255,255,.08);
+    display:flex; align-items:center; justify-content:center;
+    color:var(--paper);
+  }
+  #micBtn svg{ width:32px; height:32px; }
+  #micWrap.on #micBtn{
+    background: radial-gradient(circle at 35% 30%, #e0e0e0, var(--paper) 75%);
+    color:var(--hanko);
+  }
+
+  #hint{ font-size:11px; color:var(--muted); text-align:center; max-width:280px; }
+
+  .noSupport{
+    margin:auto; text-align:center; padding:0 30px; color:var(--muted); font-size:14px; line-height:1.6;
+  }
+  .noSupport b{ color:var(--paper); }
+
+  /* reduced motion */
+  @media (prefers-reduced-motion: reduce){
+    #micWrap.on .ring{ animation:none; opacity:.3; }
+  }
+</style>
+</head>
+<body>
+<div id="app">
+
+  <header>
+    <div class="brand">
+      <span class="mark">言</span>
+      <span class="word">Kotoba</span>
+    </div>
+    <button id="dirBtn">
+      <span id="dirLabel">JA</span>
+      <span class="arrow">→</span>
+      <span id="dirLabel2">EN</span>
+    </button>
+  </header>
+
+  <div id="stage">
+    <div class="field">
+      <div class="field-label"><span class="dot"></span><span id="srcLangName">Japanese heard</span></div>
+      <div id="srcText" class="placeholder">Tap the mic and speak…</div>
+    </div>
+
+    <div class="divider"></div>
+
+    <div class="field">
+      <div class="field-label"><span id="dstLangName">English</span></div>
+      <div id="dstText" class="placeholder">Translation appears here</div>
+    </div>
+  </div>
+
+  <div id="dock">
+    <div id="status">Ready</div>
+    <div id="micWrap">
+      <div class="ring ring1"></div>
+      <div class="ring ring2"></div>
+      <div class="ring ring3"></div>
+      <button id="micBtn" aria-label="Start listening">
+        <svg viewBox="0 0 24 24" fill="currentColor"><path d="M12 15a3 3 0 0 0 3-3V6a3 3 0 0 0-6 0v6a3 3 0 0 0 3 3z"/><path d="M19 11a1 1 0 0 0-2 0 5 5 0 0 1-10 0 1 1 0 0 0-2 0 7 7 0 0 0 6 6.92V20H9a1 1 0 0 0 0 2h6a1 1 0 0 0 0-2h-2v-2.08A7 7 0 0 0 19 11z"/></svg>
+      </button>
+    </div>
+    <div id="hint">Tap once to listen. It keeps translating each phrase until you tap again.</div>
+  </div>
+
+</div>
+
+<script>
+(function(){
+  const SR = window.SpeechRecognition || window.webkitSpeechRecognition;
+  const app = document.getElementById('app');
+
+  if(!SR){
+    app.innerHTML = '<div class="noSupport"><b>Speech recognition isn\'t available in this browser.</b><br><br>On iPhone, open this page in <b>Safari</b> (not embedded in another app) and allow microphone access when prompted.</div>';
+    return;
+  }
+
+  const state = {
+    direction: 'ja-en', // ja-en or en-ja
+    listening: false,
+    finalBuffer: ''
+  };
+
+  const LANGS = {
+    'ja-en': { srcCode:'ja-JP', srcName:'Japanese heard', dstName:'English', dstLangWord:'English' },
+    'en-ja': { srcCode:'en-US', srcName:'English heard', dstName:'Japanese', dstLangWord:'Japanese' }
+  };
+
+  const dirBtn = document.getElementById('dirBtn');
+  const dirLabel = document.getElementById('dirLabel');
+  const dirLabel2 = document.getElementById('dirLabel2');
+  const srcLangName = document.getElementById('srcLangName');
+  const dstLangName = document.getElementById('dstLangName');
+  const srcText = document.getElementById('srcText');
+  const dstText = document.getElementById('dstText');
+  const micWrap = document.getElementById('micWrap');
+  const micBtn = document.getElementById('micBtn');
+  const status = document.getElementById('status');
+
+  let recognition = null;
+  let restartTimer = null;
+  let translateSeq = 0;
+
+  function applyDirectionUI(){
+    const L = LANGS[state.direction];
+    if(state.direction === 'ja-en'){
+      dirLabel.textContent = 'JA'; dirLabel2.textContent = 'EN';
+    } else {
+      dirLabel.textContent = 'EN'; dirLabel2.textContent = 'JA';
+    }
+    srcLangName.textContent = L.srcName;
+    dstLangName.textContent = L.dstName;
+  }
+
+  function buildRecognition(){
+    const r = new SR();
+    r.continuous = true;
+    r.interimResults = true;
+    r.lang = LANGS[state.direction].srcCode;
+
+    r.onresult = (e) => {
+      let interim = '';
+      for(let i = e.resultIndex; i < e.results.length; i++){
+        const res = e.results[i];
+        if(res.isFinal){
+          const finalChunk = res[0].transcript.trim();
+          if(finalChunk){
+            renderSrc(finalChunk, '');
+            translate(finalChunk);
+          }
+        } else {
+          interim += res[0].transcript;
+        }
+      }
+      if(interim) renderSrc('', interim);
+    };
+
+    r.onerror = (e) => {
+      if(e.error === 'no-speech' || e.error === 'aborted') return;
+      status.textContent = 'Mic error — tap to retry';
+      status.classList.remove('live');
+      stopListening();
+    };
+
+    r.onend = () => {
+      if(state.listening){
+        // iOS Safari ends sessions on its own; restart seamlessly
+        restartTimer = setTimeout(() => {
+          try{ recognition.start(); }catch(err){}
+        }, 250);
+      }
+    };
+
+    return r;
+  }
+
+  function renderSrc(finalChunk, interimChunk){
+    srcText.classList.remove('placeholder');
+    if(finalChunk){
+      srcText.textContent = finalChunk;
+    } else if(interimChunk){
+      srcText.innerHTML = '<span class="interim">' + escapeHtml(interimChunk) + '</span>';
+    }
+  }
+
+  function escapeHtml(s){
+    return s.replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+  }
+
+  async function translate(text){
+    const mySeq = ++translateSeq;
+    dstText.classList.remove('placeholder');
+    dstText.classList.add('loading');
+    dstText.textContent = 'Translating…';
+
+    const L = LANGS[state.direction];
+    const sys = state.direction === 'ja-en'
+      ? 'You translate spoken Japanese into natural, casual spoken English. Reply with ONLY the English translation, nothing else. No notes, no quotes, no romaji.'
+      : 'You translate spoken English into natural, casual spoken Japanese. Reply with ONLY the Japanese translation, nothing else. No notes, no quotes, no romaji.';
+
+    try{
+      const resp = await fetch('https://api.anthropic.com/v1/messages', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          model: 'claude-sonnet-4-6',
+          max_tokens: 300,
+          system: sys,
+          messages: [{ role:'user', content: text }]
+        })
+      });
+      const data = await resp.json();
+      if(mySeq !== translateSeq) return; // a newer phrase came in, drop stale result
+      const out = (data.content || []).map(b => b.text || '').join('').trim();
+      dstText.classList.remove('loading');
+      dstText.textContent = out || '—';
+    }catch(err){
+      if(mySeq !== translateSeq) return;
+      dstText.classList.remove('loading');
+      dstText.textContent = 'Translation failed — check connection';
+    }
+  }
+
+  function startListening(){
+    try{
+      recognition = buildRecognition();
+      recognition.start();
+      state.listening = true;
+      micWrap.classList.add('on');
+      status.textContent = 'Listening…';
+      status.classList.add('live');
+      micBtn.setAttribute('aria-label','Stop listening');
+    }catch(err){
+      status.textContent = 'Could not start mic';
+    }
+  }
+
+  function stopListening(){
+    state.listening = false;
+    clearTimeout(restartTimer);
+    if(recognition){
+      try{ recognition.onend = null; recognition.stop(); }catch(err){}
+    }
+    micWrap.classList.remove('on');
+    status.textContent = 'Ready';
+    status.classList.remove('live');
+    micBtn.setAttribute('aria-label','Start listening');
+  }
+
+  micBtn.addEventListener('click', () => {
+    if(state.listening){ stopListening(); }
+    else { startListening(); }
+  });
+
+  dirBtn.addEventListener('click', () => {
+    const wasListening = state.listening;
+    stopListening();
+    state.direction = state.direction === 'ja-en' ? 'en-ja' : 'ja-en';
+    applyDirectionUI();
+    srcText.textContent = 'Tap the mic and speak…';
+    srcText.classList.add('placeholder');
+    dstText.textContent = 'Translation appears here';
+    dstText.classList.add('placeholder');
+    if(wasListening) startListening();
+  });
+
+  applyDirectionUI();
+})();
+</script>
+</body>
+</html>
